@@ -8,6 +8,7 @@ import androidx.navigation.compose.rememberNavController
 import com.omniview.viewer.data.model.FileCategory
 import com.omniview.viewer.data.model.FileItem
 import com.omniview.viewer.ui.browser.FileBrowserScreen
+import com.omniview.viewer.ui.pdfcreator.PdfCreatorScreen
 import com.omniview.viewer.ui.settings.SettingsScreen
 import com.omniview.viewer.ui.viewer.code.CodeViewerScreen
 import com.omniview.viewer.ui.viewer.image.ImageViewerScreen
@@ -22,12 +23,21 @@ import java.net.URLEncoder
 object Routes {
     const val BROWSER = "browser"
     const val SETTINGS = "settings"
+    const val PDF_CREATOR = "pdf_creator"
     const val VIEWER = "viewer/{category}/{path}/{name}/{ext}"
 
     fun viewer(item: FileItem): String {
         val encodedPath = URLEncoder.encode(item.path, "UTF-8")
         val encodedName = URLEncoder.encode(item.name, "UTF-8")
         return "viewer/${item.category.name}/$encodedPath/$encodedName/${item.extension}"
+    }
+
+    /** Opens an existing PDF (e.g. one the PDF creator just saved) in the in-app viewer. */
+    fun pdfViewer(path: String): String {
+        val name = java.io.File(path).name
+        val ext = name.substringAfterLast('.', "")
+        return "viewer/${FileCategory.PDF.name}/${URLEncoder.encode(path, "UTF-8")}/" +
+            "${URLEncoder.encode(name, "UTF-8")}/$ext"
     }
 }
 
@@ -36,9 +46,21 @@ fun OmniNavGraph(navController: NavHostController = rememberNavController()) {
     NavHost(navController = navController, startDestination = Routes.BROWSER) {
 
         composable(Routes.BROWSER) {
-            FileBrowserScreen(onOpenFile = { item ->
-                navController.navigate(Routes.viewer(item))
-            })
+            FileBrowserScreen(
+                onOpenFile = { item ->
+                    navController.navigate(Routes.viewer(item))
+                },
+                onCreatePdf = {
+                    navController.navigate(Routes.PDF_CREATOR)
+                }
+            )
+        }
+
+        composable(Routes.PDF_CREATOR) {
+            PdfCreatorScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPdf = { path -> navController.navigate(Routes.pdfViewer(path)) }
+            )
         }
 
         composable(Routes.SETTINGS) {

@@ -34,6 +34,7 @@ import com.omniview.viewer.util.iconFor
 @Composable
 fun FileBrowserScreen(
     onOpenFile: (FileItem) -> Unit,
+    onCreatePdf: () -> Unit,
     viewModel: FileBrowserViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -84,9 +85,16 @@ fun FileBrowserScreen(
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onCreatePdf,
+                icon = { Icon(Icons.Filled.PictureAsPdf, contentDescription = null) },
+                text = { Text("Create PDF") }
+            )
         }
     ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+        Column(modifier = Modifier.padding(padding).fillMaxSize().padding(bottom = 76.dp)) {
 
             // Search bar
             OutlinedTextField(

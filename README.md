@@ -14,13 +14,44 @@ Firebase, no INTERNET permission — everything renders on-device.
 | 5 | Office docs — DOCX/DOC/XLSX/PPTX text extraction (Apache POI) | ✅ Complete (text-reader, not pixel-perfect layout — see note below) |
 | 6 | Universal code viewer — line numbers + lightweight syntax highlighting for 15+ languages | ✅ Complete |
 | 7 | Settings (theme mode, app lock toggle), Favorites, Recents with Room persistence | ✅ Complete (app-lock UI is wired; PIN/biometric prompt screen itself is the one piece to finish — see below) |
+| 8 | PDF creator — photos/camera → PDF (reorder, rotate, crop, scan filter, page size, quality) | ✅ Complete |
+
+## PDF creator
+
+Turns photos into a PDF, entirely on-device and with no new dependencies:
+
+- **Gallery** — Android's built-in photo picker (`PickMultipleVisualMedia`), so several photos can
+  be selected at once. No storage permission is involved for the picker itself.
+- **Camera** — the system camera app is launched with `TakePicture` and hands back the file.
+  OmniView does not declare the `CAMERA` permission and does not need one.
+- **PDF** — written with Android's own `android.graphics.pdf.PdfDocument`, so there is no PDF
+  library to download and the APK does not grow.
+- **Page tools** — move pages up/down, rotate, delete, manual crop, and a greyscale
+  "scan" filter (contrast boosted, computed with a `ColorMatrix`).
+- **Page size** — A4 (595 × 842 pt, photo fitted inside a margin) or "photo size", where every
+  page takes the shape of its own picture.
+- **Quality** — the longest edge of the embedded image decides both sharpness and file size:
+  1240 px (small), 1860 px (balanced) or 2480 px (sharp).
+- **Saving** — the PDF is written to `Download/OmniView/` through MediaStore on Android 10+ and
+  with a plain file write on Android 9 and older, then opened in the in-app PDF viewer, which
+  already has a Share button.
+
+Memory note: picked photos are copied into the app's private cache and downscaled to 3000 px
+while they are imported, and the PDF is built one page at a time. A 12 MP camera photo is ~50 MB
+as a bitmap, so a dozen of them would otherwise fill the heap.
+
+Auto-cropping page borders (what Google's Document Scanner does) is deliberately **not**
+implemented: that runs on Google's online services and would break the "no internet" promise.
+Manual cropping plus the greyscale filter gives the same result offline.
+
 
 ## Tech stack
 - Kotlin + Jetpack Compose + Material 3 (dynamic color)
 - MVVM + Repository pattern, Hilt for DI
 - Room (favorites, recents + last-read position)
 - DataStore (settings: theme, font size, app lock)
-- Coil (images), Media3/ExoPlayer (video/audio), Android PdfRenderer (PDF)
+- Coil (images), Media3/ExoPlayer (video/audio), Android PdfRenderer (view PDFs),
+  Android PdfDocument (create PDFs)
 - Apache POI (Office document text extraction)
 
 ## How to open & build
@@ -58,6 +89,8 @@ app/src/main/java/com/omniview/viewer/
   ui/
     theme/                      — Color, Type, Theme (Material 3 + dynamic color)
     browser/                    — Home screen + ViewModel
+    pdfcreator/                 — PDF creator: page model, image import, PdfDocument composer,
+                                 crop editor + screen + ViewModel
     viewer/
       image/ pdf/ video/ text/ code/ office/   — one screen per file type
     settings/                   — Settings screen + ViewModel

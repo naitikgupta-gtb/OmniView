@@ -37,7 +37,7 @@
 
 <main class="wrap">
   <h1>Privacy Policy</h1>
-  <p class="updated">Last updated: October 2026</p>
+  <p class="updated">Last updated: December 2026</p>
 
   <p>OmniView is a file viewer that runs entirely on your device. This policy explains, plainly, what that means for your data.</p>
 
@@ -46,11 +46,22 @@
     <li>It does not request the internet permission. The app cannot send data anywhere, because it has no way to connect to a network.</li>
     <li>It does not use analytics, crash reporting, or advertising SDKs.</li>
     <li>It does not require an account, sign-up, or login.</li>
-    <li>It does not collect, store, or transmit your files, file names, or any personal information.</li>
+    <li>It does not collect, store, or transmit your files, file names, or any personal information. The only copies it ever makes are the temporary working copies described in the "Photos and camera" section below.</li>
   </ul>
 
   <h2>What OmniView accesses on your device</h2>
   <p>To open files, OmniView requests storage access (file access permission). This lets the app read the files you choose to open. Files are read directly from your device's storage and are never copied off the device. Nothing you open in OmniView leaves your phone.</p>
+
+  <h2>Photos and camera</h2>
+  <p>The PDF creator in OmniView works only with photos you choose yourself:</p>
+  <ul>
+    <li><strong>Choosing photos</strong> uses Android's built-in photo picker. Only the photos you actually pick are handed to OmniView. The app never browses or scans your gallery on its own.</li>
+    <li><strong>Taking a photo</strong> opens your phone's camera app. OmniView has no camera access of its own and never asks for camera permission &mdash; the camera app takes the picture and hands it back.</li>
+    <li><strong>On-device processing</strong> &mdash; the photos you pick are copied into the app's own private temporary folder, where they are straightened according to their EXIF orientation, made smaller so they don't fill up memory, cropped, and optionally turned into a high-contrast greyscale. All of this happens on the phone.</li>
+    <li><strong>Saving</strong> &mdash; the finished PDF is written into <code>Download/OmniView</code> on your device. No other file is read to build it.</li>
+    <li><strong>Cleaning up</strong> &mdash; the temporary copies of your photos are deleted when you leave the PDF creator. The app's temporary folder is otherwise managed by Android itself.</li>
+  </ul>
+  <p>None of your photos is uploaded, analysed or shared by OmniView. The app has no internet permission, so it cannot send them anywhere even if it wanted to. Sharing a PDF is something you do yourself, through the share sheet, and only then.</p>
 
   <h2>Local data</h2>
   <p>OmniView keeps a small local database on your device, for its own use only, covering:</p>
