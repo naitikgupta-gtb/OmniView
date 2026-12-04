@@ -132,17 +132,19 @@ class FileBrowserViewModel @Inject constructor(
         viewModelScope.launch { repository.recordOpened(item) }
     }
 
-    fun deleteItem(item: FileItem) {
+    fun deleteItem(item: FileItem, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            repository.delete(item)
+            val deleted = repository.delete(item)
             loadDirectory(_uiState.value.currentPath)
+            onResult(deleted)
         }
     }
 
-    fun renameItem(item: FileItem, newName: String) {
+    fun renameItem(item: FileItem, newName: String, onResult: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            repository.rename(item, newName)
+            val renamed = repository.rename(item, newName)
             loadDirectory(_uiState.value.currentPath)
+            onResult(renamed)
         }
     }
 }

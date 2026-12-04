@@ -30,8 +30,22 @@ Turns photos into a PDF, entirely on-device and with no new dependencies:
   "scan" filter (contrast boosted, computed with a `ColorMatrix`).
 - **Page size** — A4 (595 × 842 pt, photo fitted inside a margin) or "photo size", where every
   page takes the shape of its own picture.
-- **Quality** — the longest edge of the embedded image decides both sharpness and file size:
-  1240 px (small), 1860 px (balanced) or 2480 px (sharp).
+- **Quality** — *Full resolution* (the default) keeps **every pixel** of the photo: the
+  original file is embedded as it is, so the PDF looks exactly like the pictures, which is
+  the whole point of sharing a PDF instead of a photo. *Sharp* (2480 px), *Balanced* (1860 px)
+  and *Small file* (1240 px) cap the longest edge when a smaller file matters more than the
+  last bit of detail.
+- **Nothing is re-encoded** — the photo is placed on the page with a matrix, so cropping and
+  rotating never touch the pixels (the earlier version re-encoded every photo at import time
+  and downscaled it, which is exactly the quality loss people notice when they share a PDF).
+  If a full resolution document does not fit in memory, the app writes it again at a smaller
+  size and tells you it did.
+- **Renaming** — the file name can be typed before saving, and any file can be renamed or
+  deleted from the file browser (the rename/delete code existed but had no UI until now).
+
+Memory note: the PDF is built one page at a time and the decoded photo is released before the
+next one is opened. A 12 MP camera photo is ~50 MB as a bitmap, so a dozen of them would
+otherwise fill the heap.
 - **Saving** — the PDF is written to `Download/OmniView/` through MediaStore on Android 10+ and
   with a plain file write on Android 9 and older, then opened in the in-app PDF viewer, which
   already has a Share button.

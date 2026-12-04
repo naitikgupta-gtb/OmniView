@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.RotateLeft
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -50,9 +51,11 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +105,9 @@ fun PdfCreatorScreen(
     var actionPageId by remember { mutableStateOf<Long?>(null) }
     var cropPageId by remember { mutableStateOf<Long?>(null) }
     var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var nameInput by remember { mutableStateOf("") }
+    var fallbackName by remember { mutableStateOf(defaultPdfName()) }
 
     val pickImages = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_PAGES)
@@ -145,8 +151,7 @@ fun PdfCreatorScreen(
     val cropPage = state.pages.firstOrNull { it.id == cropPageId }
     if (cropPage != null) {
         PdfCropEditor(
-            imagePath = cropPage.sourcePath,
-            initialCrop = cropPage.crop,
+            page = cropPage,
             onCancel = { cropPageId = null },
             onApply = { rect ->
                 viewModel.setCrop(cropPage.id, rect)
@@ -254,7 +259,11 @@ fun PdfCreatorScreen(
                         Text("Add page")
                     }
                     Button(
-                        onClick = { viewModel.buildPdf() },
+                        onClick = {
+                            fallbackName = defaultPdfName()
+                            nameInput = fallbackName
+                            showSaveDialog = true
+                        },
                         enabled = state.pages.isNotEmpty() && !state.isBusy,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -312,6 +321,33 @@ fun PdfCreatorScreen(
                 }
             }
         }
+    }
+
+    if (showSaveDialog) {
+        val finalName = sanitizePdfName(nameInput, fallbackName)
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save PDF as") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    label = { Text("File name") },
+                    supportingText = { Text("Saved as $finalName in Download/OmniView") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSaveDialog = false
+                    viewModel.buildPdf(nameInput)
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showAddSheet) {

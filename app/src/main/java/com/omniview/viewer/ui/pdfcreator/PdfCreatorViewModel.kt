@@ -19,9 +19,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 
 /** Temporary PDFs in the cache folder are dropped once they are this old. */
@@ -65,7 +62,15 @@ class PdfCreatorViewModel @Inject constructor(
                 val id = nextId++
                 val imported = withContext(Dispatchers.IO) { PdfImageStore.importUri(context, uri, id) }
                 if (imported != null) {
-                    addPage(PdfPage(id = id, sourcePath = imported.file.absolutePath, displayName = imported.displayName))
+                    addPage(
+                        PdfPage(
+                            id = id,
+                            sourcePath = imported.file.absolutePath,
+                            displayName = imported.displayName,
+                            sourceRotation = imported.sourceRotation,
+                            sourceMirrored = imported.sourceMirrored
+                        )
+                    )
                     added++
                 } else {
                     failed++
@@ -90,7 +95,15 @@ class PdfCreatorViewModel @Inject constructor(
             val id = nextId++
             val imported = withContext(Dispatchers.IO) { PdfImageStore.importFile(context, file, id) }
             if (imported != null) {
-                addPage(PdfPage(id = id, sourcePath = imported.file.absolutePath, displayName = imported.displayName))
+                addPage(
+                    PdfPage(
+                        id = id,
+                        sourcePath = imported.file.absolutePath,
+                        displayName = imported.displayName,
+                        sourceRotation = imported.sourceRotation,
+                        sourceMirrored = imported.sourceMirrored
+                    )
+                )
             } else {
                 _events.tryEmit(PdfCreatorEvent.Failed("That photo could not be read."))
             }
@@ -159,29 +172,35 @@ class PdfCreatorViewModel @Inject constructor(
     // ---------------------------------------------------------------- building
 
     /** Builds the PDF, saves it to Downloads and reports where it went. */
-    fun buildPdf() {
+    fun buildPdf(requestedName: String? = null) {
         val state = _uiState.value
         if (state.pages.isEmpty() || state.isBusy) return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, busyLabel = "Building PDF…", busyProgress = 0f) }
-            val fileName = "OmniView_" +
-                SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".pdf"
+            val fileName = sanitizePdfName(requestedName)
             val output = File(File(context.cacheDir, "pdf_out"), fileName)
 
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     pruneOldOutputs(output.parentFile)
-                    val bytes = PdfComposer.compose(state.pages, state.pageSizeMode, state.quality, output)
+                    val composed = PdfComposer.compose(state.pages, state.pageSizeMode, state.quality, output)
                     val published = PdfExporter.publishToDownloads(context, output, fileName)
-                    bytes to published
+                    composed to published
                 }
             }
 
             _uiState.update { it.copy(isBusy = false) }
-            result.onSuccess { (bytes, published) ->
+            result.onSuccess { (composed, published) ->
                 val openable = published.file?.absolutePath ?: output.absolutePath
-                _events.tryEmit(PdfCreatorEvent.Saved(openable, published.location, bytes))
+                if (composed.reducedQuality) {
+                    _events.tryEmit(
+                        PdfCreatorEvent.Info(
+                            "This device ran out of memory for full resolution, so the PDF was saved at a slightly smaller size."
+                        )
+                    )
+                }
+                _events.tryEmit(PdfCreatorEvent.Saved(openable, published.location, composed.sizeBytes))
             }.onFailure { error ->
                 _events.tryEmit(PdfCreatorEvent.Failed(error.message ?: "The PDF could not be created."))
             }

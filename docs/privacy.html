@@ -57,7 +57,7 @@
   <ul>
     <li><strong>Choosing photos</strong> uses Android's built-in photo picker. Only the photos you actually pick are handed to OmniView. The app never browses or scans your gallery on its own.</li>
     <li><strong>Taking a photo</strong> opens your phone's camera app. OmniView has no camera access of its own and never asks for camera permission &mdash; the camera app takes the picture and hands it back.</li>
-    <li><strong>On-device processing</strong> &mdash; the photos you pick are copied into the app's own private temporary folder, where they are straightened according to their EXIF orientation, made smaller so they don't fill up memory, cropped, and optionally turned into a high-contrast greyscale. All of this happens on the phone.</li>
+    <li><strong>On-device processing</strong> &mdash; the photos you pick are copied into the app's own private temporary folder, where they are straightened according to their EXIF orientation, cropped, and optionally turned into a high-contrast greyscale. All of this happens on the phone, and by default the photos go into the PDF at their full original resolution.</li>
     <li><strong>Saving</strong> &mdash; the finished PDF is written into <code>Download/OmniView</code> on your device. No other file is read to build it.</li>
     <li><strong>Cleaning up</strong> &mdash; the temporary copies of your photos are deleted when you leave the PDF creator. The app's temporary folder is otherwise managed by Android itself.</li>
   </ul>

@@ -42,6 +42,11 @@ fun FileBrowserScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var lastBackPressTime by remember { mutableStateOf(0L) }
 
+    // Rename / delete are per-file actions, so they need a target and a dialog of their own.
+    var renameTarget by remember { mutableStateOf<FileItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<FileItem?>(null) }
+
     // System back button: clear an active search/category first, then step up one folder
     // at a time, and only let the system close the app once we're already at the top —
     // and even then, require a second press within 2s so a stray back-tap doesn't exit.
@@ -158,19 +163,127 @@ fun FileBrowserScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     items(state.items) { item ->
-                        FileGridCell(item = item, onClick = {
-                            if (item.isDirectory) viewModel.navigateInto(item)
-                            else { viewModel.recordOpened(item); onOpenFile(item) }
-                        })
+                        FileGridCell(
+                            item = item,
+                            onClick = {
+                                if (item.isDirectory) viewModel.navigateInto(item)
+                                else { viewModel.recordOpened(item); onOpenFile(item) }
+                            },
+                            onRename = {
+                                renameText = if (item.extension.isEmpty()) {
+                                    item.name
+                                } else {
+                                    item.name.removeSuffix(".${item.extension}")
+                                }
+                                renameTarget = item
+                            },
+                            onDelete = { deleteTarget = item }
+                        )
                     }
                 }
             } else {
-                LazyColumn2(items = state.items, onClick = { item ->
-                    if (item.isDirectory) viewModel.navigateInto(item)
-                    else { viewModel.recordOpened(item); onOpenFile(item) }
-                }, onFavoriteToggle = { viewModel.toggleFavorite(it) })
+                LazyColumn2(
+                    items = state.items,
+                    onClick = { item ->
+                        if (item.isDirectory) viewModel.navigateInto(item)
+                        else { viewModel.recordOpened(item); onOpenFile(item) }
+                    },
+                    onFavoriteToggle = { viewModel.toggleFavorite(it) },
+                    onRename = { item ->
+                        renameText = if (item.extension.isEmpty()) {
+                            item.name
+                        } else {
+                            item.name.removeSuffix(".${item.extension}")
+                        }
+                        renameTarget = item
+                    },
+                    onDelete = { item -> deleteTarget = item }
+                )
             }
         }
+    }
+
+    if (renameTarget != null) {
+        val target = renameTarget!!
+        val extension = target.extension
+        val extensionSuffix = if (extension.isEmpty()) "" else ".$extension"
+        val trimmedName = renameText.trim()
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename") },
+            text = {
+                Column {
+                    Text(
+                        target.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        label = { Text("Name") },
+                        suffix = { if (extensionSuffix.isNotEmpty()) Text(extensionSuffix) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = trimmedName.isNotEmpty(),
+                    onClick = {
+                        renameTarget = null
+                        viewModel.renameItem(target, trimmedName + extensionSuffix) { ok ->
+                            if (!ok) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Couldn't rename that file",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                ) { Text("Rename") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete this file?") },
+            text = {
+                Text("\"${deleteTarget!!.name}\" will be deleted from your device. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = deleteTarget
+                        deleteTarget = null
+                        if (target != null) {
+                            viewModel.deleteItem(target) { ok ->
+                                if (!ok) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Couldn't delete that file",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -178,19 +291,34 @@ fun FileBrowserScreen(
 private fun LazyColumn2(
     items: List<FileItem>,
     onClick: (FileItem) -> Unit,
-    onFavoriteToggle: (FileItem) -> Unit
+    onFavoriteToggle: (FileItem) -> Unit,
+    onRename: (FileItem) -> Unit,
+    onDelete: (FileItem) -> Unit
 ) {
     androidx.compose.foundation.lazy.LazyColumn(modifier = Modifier.fillMaxSize()) {
         items(items) { item ->
-            FileListRow(item = item, onClick = { onClick(item) }, onFavoriteToggle = { onFavoriteToggle(item) })
+            FileListRow(
+                item = item,
+                onClick = { onClick(item) },
+                onFavoriteToggle = { onFavoriteToggle(item) },
+                onRename = { onRename(item) },
+                onDelete = { onDelete(item) }
+            )
             HorizontalDivider()
         }
     }
 }
 
 @Composable
-private fun FileListRow(item: FileItem, onClick: () -> Unit, onFavoriteToggle: () -> Unit) {
+private fun FileListRow(
+    item: FileItem,
+    onClick: () -> Unit,
+    onFavoriteToggle: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var showMore by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -225,28 +353,91 @@ private fun FileListRow(item: FileItem, onClick: () -> Unit, onFavoriteToggle: (
         IconButton(onClick = onFavoriteToggle) {
             Icon(Icons.Filled.StarBorder, contentDescription = "Favorite")
         }
+        Box {
+            IconButton(onClick = { showMore = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+            }
+            FileMoreMenu(
+                expanded = showMore,
+                onDismiss = { showMore = false },
+                onRename = onRename,
+                onDelete = onDelete
+            )
+        }
+    }
+}
+
+/** Rename and delete for a single file. */
+@Composable
+private fun FileMoreMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Rename") },
+            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+            onClick = { onDismiss(); onRename() }
+        )
+        DropdownMenuItem(
+            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            onClick = { onDismiss(); onDelete() }
+        )
     }
 }
 
 @Composable
-private fun FileGridCell(item: FileItem, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .padding(8.dp)
-            .clickable { onClick() },
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+private fun FileGridCell(
+    item: FileItem,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var showMore by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            modifier = Modifier
+                .padding(8.dp)
+                .clickable { onClick() },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colorFor(item.category).copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(iconFor(item.category), contentDescription = null, tint = colorFor(item.category), modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+        }
+        // Small overflow button in the corner, so a file can be renamed from the grid too.
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(colorFor(item.category).copy(alpha = 0.15f)),
+                .align(Alignment.TopEnd)
+                .size(32.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(iconFor(item.category), contentDescription = null, tint = colorFor(item.category), modifier = Modifier.size(28.dp))
+            IconButton(onClick = { showMore = true }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = "More options",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+        FileMoreMenu(
+            expanded = showMore,
+            onDismiss = { showMore = false },
+            onRename = onRename,
+            onDelete = onDelete
+        )
     }
 }
 

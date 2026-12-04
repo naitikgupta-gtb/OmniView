@@ -3,34 +3,31 @@ package com.omniview.viewer.ui.pdfcreator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 
 /** A photo that was imported into the app's own working folder. */
-data class ImportedImage(val file: File, val displayName: String)
+data class ImportedImage(
+    val file: File,
+    val displayName: String,
+    /** EXIF rotation in degrees: 0, 90, 180 or 270. */
+    val sourceRotation: Int = 0,
+    /** EXIF mirror (front camera shots and some scanners). */
+    val sourceMirrored: Boolean = false
+)
 
 /**
- * Brings photos into the app in a shape the PDF builder can rely on.
+ * Brings photos into the app without touching their pixels.
  *
- * Every import ends up as an upright JPEG in the app cache: the EXIF rotation has been applied
- * and the longest edge is capped. That keeps three promises at once —
- *
- *  - the photo picker hands out a temporary permission that disappears when the process does,
- *    so the real bytes have to be copied somewhere we own;
- *  - a 12 MP phone photo is ~50 MB as a bitmap, which would blow up the heap once a dozen of
- *    them are open, so nothing is kept larger than [MAX_SOURCE_EDGE];
- *  - the PDF never embeds more pixels than the chosen quality asks for anyway.
+ * The file is copied byte for byte into the app's cache and the EXIF orientation is read off it.
+ * That orientation is remembered rather than applied, because baking it in would mean
+ * re-encoding the photo — and a re-encoded JPEG is a slightly worse JPEG. Here the original
+ * bytes are kept and the rotation is applied when the picture is placed on the PDF page, so
+ * the quality of the photo you picked is the quality that ends up in the file.
  */
 object PdfImageStore {
-
-    /** Longest edge of the working copy. The sharpest PDF quality uses 2480 px. */
-    const val MAX_SOURCE_EDGE = 3000
-    private const val JPEG_QUALITY = 90
 
     fun workDir(context: Context): File =
         File(context.cacheDir, "pdf_creator").apply { if (!exists()) mkdirs() }
@@ -46,37 +43,53 @@ object PdfImageStore {
             raw.delete()
             return null
         }
+        if (!isReadableImage(raw)) {
+            raw.delete()
+            return null
+        }
         val name = displayName(context, uri)
-        val out = File(workDir(context), "page_$id.jpg")
-        val ok = try {
-            normalize(raw, out)
-        } catch (t: Throwable) {
-            false
-        }
-        raw.delete()
-        return if (ok) ImportedImage(out, name) else {
-            out.delete()
-            null
-        }
+        val orientation = readOrientation(raw)
+        return ImportedImage(
+            file = raw,
+            displayName = name,
+            sourceRotation = orientation.first,
+            sourceMirrored = orientation.second
+        )
     }
 
     /** Imports a photo the user just took with the camera. */
     fun importFile(context: Context, source: File, id: Long): ImportedImage? {
-        val out = File(workDir(context), "page_$id.jpg")
-        val ok = try {
-            normalize(source, out)
+        if (!isReadableImage(source)) return null
+        val orientation = readOrientation(source)
+        // Copied into the working folder so that one cleanup removes everything.
+        val copy = File(workDir(context), "raw_$id")
+        try {
+            source.inputStream().use { input ->
+                copy.outputStream().use { output -> input.copyTo(output) }
+            }
         } catch (t: Throwable) {
-            false
+            copy.delete()
+            return null
         }
-        return if (ok) ImportedImage(out, source.name) else {
-            out.delete()
-            null
-        }
+        return ImportedImage(
+            file = copy,
+            displayName = source.name,
+            sourceRotation = orientation.first,
+            sourceMirrored = orientation.second
+        )
     }
 
     /** Removes every working copy this screen created. */
     fun clear(context: Context) {
         workDir(context).listFiles()?.forEach { it.delete() }
+        File(context.cacheDir, "pdf_capture").listFiles()?.forEach { it.delete() }
+    }
+
+    /** Cheap check that the file really is an image Android can decode. */
+    private fun isReadableImage(file: File): Boolean {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+        return options.outWidth > 0 && options.outHeight > 0
     }
 
     private fun displayName(context: Context, uri: Uri): String = try {
@@ -88,88 +101,29 @@ object PdfImageStore {
         "Photo"
     }
 
-    /** Decodes [source], straightens it and writes a downscaled JPEG to [out]. */
-    private fun normalize(source: File, out: File): Boolean {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(source.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-
-        val orientation = readOrientation(source)
-
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SOURCE_EDGE) sample *= 2
-
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        var bitmap = BitmapFactory.decodeFile(source.absolutePath, options) ?: return false
-
-        bitmap = applyOrientation(bitmap, orientation)
-        bitmap = flatten(bitmap)
-        bitmap = scaleDown(bitmap, MAX_SOURCE_EDGE)
-
-        out.outputStream().use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
-        }
-        bitmap.recycle()
-        return true
-    }
-
+    /**
+     * Reads the EXIF orientation and turns it into a rotation plus a mirror flag.
+     *
+     * 1 = normal, 3 = upside down, 6 = rotate 90°, 8 = rotate 270°; the rest are mirrored
+     * versions of those.
+     */
     @Suppress("DEPRECATION")
-    private fun readOrientation(file: File): Int = try {
-        ExifInterface(file.absolutePath)
-            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-    } catch (t: Throwable) {
-        ExifInterface.ORIENTATION_NORMAL
-    }
-
-    private fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.postScale(-1f, 1f)
-            }
-            else -> return bitmap
+    private fun readOrientation(file: File): Pair<Int, Boolean> {
+        val orientation = try {
+            ExifInterface(file.absolutePath)
+                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } catch (t: Throwable) {
+            ExifInterface.ORIENTATION_NORMAL
         }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated !== bitmap) bitmap.recycle()
-        return rotated
-    }
-
-    /** PNGs can carry transparency; a PDF page is white, so transparency is flattened here. */
-    private fun flatten(bitmap: Bitmap): Bitmap {
-        if (!bitmap.hasAlpha()) return bitmap
-        val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-        Canvas(flat).apply {
-            drawColor(Color.WHITE)
-            drawBitmap(bitmap, 0f, 0f, null)
+        return when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90 to false
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180 to false
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270 to false
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 0 to true
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180 to true
+            ExifInterface.ORIENTATION_TRANSPOSE -> 90 to true
+            ExifInterface.ORIENTATION_TRANSVERSE -> 270 to true
+            else -> 0 to false
         }
-        bitmap.recycle()
-        return flat
-    }
-
-    private fun scaleDown(bitmap: Bitmap, maxEdge: Int): Bitmap {
-        val longEdge = maxOf(bitmap.width, bitmap.height)
-        if (longEdge <= maxEdge) return bitmap
-        val factor = maxEdge.toFloat() / longEdge
-        val scaled = Bitmap.createScaledBitmap(
-            bitmap,
-            (bitmap.width * factor).toInt().coerceAtLeast(1),
-            (bitmap.height * factor).toInt().coerceAtLeast(1),
-            true
-        )
-        if (scaled !== bitmap) bitmap.recycle()
-        return scaled
     }
 }

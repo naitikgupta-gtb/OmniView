@@ -23,6 +23,10 @@ interface FavoriteDao {
 
     @Query("DELETE FROM favorites WHERE path = :path")
     suspend fun removeByPath(path: String)
+
+    /** Keeps the favourite pointing at the file after it has been renamed. */
+    @Query("UPDATE favorites SET path = :newPath, name = :newName WHERE path = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String, newName: String)
 }
 
 @Dao
@@ -35,6 +39,13 @@ interface RecentDao {
 
     @Query("UPDATE recents SET lastPosition = :position WHERE path = :path")
     suspend fun updatePosition(path: String, position: Int)
+
+    /** Keeps the recent entry pointing at the file after it has been renamed. */
+    @Query("UPDATE recents SET path = :newPath, name = :newName WHERE path = :oldPath")
+    suspend fun updatePath(oldPath: String, newPath: String, newName: String)
+
+    @Query("DELETE FROM recents WHERE path = :path")
+    suspend fun removeByPath(path: String)
 
     @Query("DELETE FROM recents")
     suspend fun clearAll()

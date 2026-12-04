@@ -80,14 +80,33 @@ object PdfExporter {
         if (!folder.exists() && !folder.mkdirs()) {
             throw IOException("Could not create the Downloads folder")
         }
-        val target = File(folder, fileName)
+        val target = uniqueFile(folder, fileName)
         source.inputStream().use { input ->
             target.outputStream().use { output -> input.copyTo(output) }
         }
         return Published(
             file = target,
             uri = null,
-            location = "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/$fileName"
+            location = "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/${target.name}"
         )
+    }
+
+    /**
+     * Never overwrites an older PDF: "scan.pdf" that already exists becomes "scan (1).pdf".
+     * (On Android 10+ MediaStore does this on its own; here the file is written directly.)
+     */
+    private fun uniqueFile(folder: File, fileName: String): File {
+        val candidate = File(folder, fileName)
+        if (!candidate.exists()) return candidate
+        val base = fileName.substringBeforeLast('.', fileName)
+        val extension = fileName.substringAfterLast('.', "")
+        val suffix = if (extension.isEmpty()) "" else ".$extension"
+        var counter = 1
+        var next = File(folder, "$base ($counter)$suffix")
+        while (next.exists()) {
+            counter++
+            next = File(folder, "$base ($counter)$suffix")
+        }
+        return next
     }
 }

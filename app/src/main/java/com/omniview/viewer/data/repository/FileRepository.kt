@@ -106,12 +106,25 @@ class FileRepository @Inject constructor(
     suspend fun clearRecents() = recentDao.clearAll()
 
     // Basic file ops
-    fun rename(item: FileItem, newName: String): Boolean {
+    suspend fun rename(item: FileItem, newName: String): Boolean = withContext(Dispatchers.IO) {
         val target = File(item.file.parentFile, newName)
-        return item.file.renameTo(target)
+        val renamed = item.file.renameTo(target)
+        if (renamed) {
+            // Favourites and recents store the path, so they have to follow the file.
+            favoriteDao.updatePath(item.path, target.absolutePath, target.name)
+            recentDao.updatePath(item.path, target.absolutePath, target.name)
+        }
+        renamed
     }
 
-    fun delete(item: FileItem): Boolean = item.file.deleteRecursively()
+    suspend fun delete(item: FileItem): Boolean = withContext(Dispatchers.IO) {
+        val deleted = item.file.deleteRecursively()
+        if (deleted) {
+            favoriteDao.removeByPath(item.path)
+            recentDao.removeByPath(item.path)
+        }
+        deleted
+    }
 
     fun copy(item: FileItem, destinationDir: File): Boolean = try {
         item.file.copyTo(File(destinationDir, item.name), overwrite = false)
